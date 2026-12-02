@@ -1,0 +1,17 @@
+{
+  "name": "stock-moments-zora-launch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zora coin launch prep for Stock Moments (NVDA Moments / NVM). No private key is ever stored here; the launch key comes only from the CREATOR_PRIVATE_KEY env var at runtime.",
+  "scripts": {
+    "upload-metadata": "node prepare-metadata.mjs",
+    "create-coin": "node create-coin.mjs",
+    "typecheck": "node --check prepare-metadata.mjs && node --check create-coin.mjs"
+  },
+  "dependencies": {
+    "@zoralabs/coins-sdk": "0.8.0",
+    "@zoralabs/protocol-deployments": "0.7.6",
+    "viem": "2.53.1"
+  }
+}

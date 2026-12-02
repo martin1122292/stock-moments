@@ -1,0 +1,13 @@
+# Secrets — never commit (belt & braces; sub-folders have their own .gitignore too)
+.env
+.env.*
+!.env.example
+
+# Large non-code artifacts — not part of the source repo
+video-v2/
+*.zip
+zora/
+
+# Dependencies & build outputs
+node_modules/
+.next/

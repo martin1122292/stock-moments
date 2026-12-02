@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy MomentNFT — Stock Moments (Base)</title>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.2/dist/ethers.umd.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; background: #0b0b0f; color: #e4e4e7; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  .card { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 16px; margin: 16px 0; }
+  button { background: #22c55e; color: #052e12; border: 0; border-radius: 8px; padding: 12px 18px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  button:disabled { background: #3f3f46; color: #a1a1aa; cursor: default; }
+  button.secondary { background: #27272a; color: #e4e4e7; }
+  input { width: 100%; box-sizing: border-box; background: #09090b; color: #e4e4e7; border: 1px solid #3f3f46; border-radius: 8px; padding: 10px; font-size: 15px; }
+  .mono { font-family: monospace; word-break: break-all; font-size: 13px; }
+  .ok { color: #4ade80; } .warn { color: #facc15; } .err { color: #f87171; }
+  small { color: #a1a1aa; }
+  a { color: #4ade80; }
+</style>
+</head>
+<body>
+<h1>Deploy MomentNFT — Stock Moments</h1>
+<p>Trang này deploy contract <b>MomentNFT</b> lên <b>Base mainnet</b> bằng ví của anh. Trang không bao giờ thấy private key — mọi giao dịch đều do ví của anh ký.</p>
+
+<div class="card">
+  <h2>1. Kết nối ví</h2>
+  <button id="connectBtn">Kết nối ví</button>
+  <p id="walletInfo">Chưa kết nối. Mở trang này trong trình duyệt của ví (OKX Wallet / MetaMask) hoặc trình duyệt máy tính có extension ví.</p>
+</div>
+
+<div class="card">
+  <h2>2. Deploy</h2>
+  <p>Contract: <b>MomentNFT</b> (ERC-1155, 1 token id / moment, cửa mint 4h, cap 1.000, metadata + thẻ SVG onchain).<br>
+  Chain: <b>Base mainnet (8453)</b> · Constructor: không có tham số · Gas deploy: &lt; ~$1.</p>
+  <p>Bytecode keccak256: <span class="mono" id="bytecodeHash">…</span></p>
+  <button id="deployBtn" disabled>Deploy MomentNFT</button>
+  <p id="deployInfo"></p>
+</div>
+
+<div class="card">
+  <h2>3. Admin dự phòng (tùy chọn)</h2>
+  <p>Sau khi deploy, cấp quyền admin cho ví thứ hai của anh (để sao lưu khi mất key ví chính). Nhập địa chỉ ví thứ hai:</p>
+  <input id="backupInput" placeholder="0x... (địa chỉ ví thứ hai)">
+  <p><button id="grantBtn" class="secondary" disabled>Cấp quyền admin dự phòng</button></p>
+  <p id="grantInfo"></p>
+</div>
+
+<div class="card">
+  <h2>Sau khi deploy</h2>
+  <p>Gửi cho Muse: <b>địa chỉ contract + tx hash</b> hiện ở bước 2. Muse sẽ ghi vào frontend rồi làm tiếp các bước sau.</p>
+  <p><small>Nếu ví hỏi chuyển mạng sang Base thì bấm đồng ý. Nếu trang báo không tìm thấy ví, hãy mở link này trong app ví của anh (OKX Wallet / MetaMask) thay vì mở trong app chat.</small></p>
+</div>
+
+<script>
+const BYTECODE = "__BYTECODE__";
+const BASE_CHAIN_ID = 8453;
+const BASE_CHAIN_HEX = "0x2105";
+const DEFAULT_ADMIN_ROLE = "0x0000000000000000000000000000000000000000000000000000000000000000";
+const GRANT_ABI = ["function grantRole(bytes32 role, address account)"];
+
+let provider = null, signer = null, account = null, contractAddress = null;
+
+const $ = (id) => document.getElementById(id);
+function info(id, html, cls) { const el = $(id); el.innerHTML = html; if (cls) el.className = cls; }
+function short(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : ""; }
+
+async function ensureBase() {
+  const net = await provider.getNetwork();
+  if (Number(net.chainId) === BASE_CHAIN_ID) return true;
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_HEX }] });
+    return true;
+  } catch (e) {
+    if (e && e.code === 4902) {
+      await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{ chainId: BASE_CHAIN_HEX, chainName: "Base", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"] }] });
+      return true;
+    }
+    throw e;
+  }
+}
+
+$("connectBtn").onclick = async () => {
+  try {
+    if (!window.ethereum) { info("walletInfo", "Không tìm thấy ví (window.ethereum). Mở link này trong app ví của anh (OKX Wallet / MetaMask) hoặc trình duyệt máy tính có extension ví.", "err"); return; }
+    if (typeof ethers === "undefined") { info("walletInfo", "Không tải được thư viện ethers từ CDN. Kiểm tra mạng rồi tải lại trang.", "err"); return; }
+    provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    signer = await provider.getSigner();
+    account = await signer.getAddress();
+    const net = await provider.getNetwork();
+    const bal = await provider.getBalance(account);
+    info("walletInfo", "Đã kết nối: <span class='mono'>" + account + "</span><br>Chain: " + net.chainId + " (" + net.name + ") · Số dư: " + ethers.formatEther(bal) + " ETH", "ok");
+    $("deployBtn").disabled = false;
+    if (Number(net.chainId) !== BASE_CHAIN_ID) {
+      info("walletInfo", "Đã kết nối: <span class='mono'>" + account + "</span><br><span class='warn'>Ví đang ở chain " + net.chainId + " — bấm Deploy sẽ tự hỏi chuyển sang Base (8453).</span>", "warn");
+    }
+  } catch (e) {
+    info("walletInfo", "Lỗi kết nối ví: " + (e && e.message ? e.message : e), "err");
+  }
+};
+
+$("deployBtn").onclick = async () => {
+  try {
+    $("deployBtn").disabled = true;
+    info("deployInfo", "Đang chuyển sang Base (nếu cần)…");
+    await ensureBase();
+    info("deployInfo", "Đang gửi giao dịch deploy — hãy ký trong ví của anh…");
+    const tx = await signer.sendTransaction({ data: BYTECODE });
+    info("deployInfo", "Đã gửi. Tx hash: <span class='mono'>" + tx.hash + "</span><br>Đang chờ xác nhận trên Base…");
+    const receipt = await tx.wait();
+    contractAddress = receipt.contractAddress;
+    info("deployInfo", "<span class='ok'>Deploy xong!</span><br>Địa chỉ contract: <span class='mono'>" + contractAddress + "</span><br>Tx hash: <span class='mono'>" + tx.hash + "</span><br><a href='https://basescan.org/address/" + contractAddress + "' target='_blank'>Xem trên Basescan</a><br><br>Gửi 2 thông tin trên cho Muse nhé.", "ok");
+    $("grantBtn").disabled = false;
+  } catch (e) {
+    info("deployInfo", "Deploy lỗi / đã hủy: " + (e && e.message ? e.message : e), "err");
+    $("deployBtn").disabled = false;
+  }
+};
+
+$("grantBtn").onclick = async () => {
+  try {
+    const backup = $("backupInput").value.trim();
+    if (!ethers.isAddress(backup)) { info("grantInfo", "Địa chỉ ví thứ hai chưa đúng định dạng 0x…", "err"); return; }
+    if (!contractAddress) { info("grantInfo", "Chưa deploy xong.", "err"); return; }
+    $("grantBtn").disabled = true;
+    info("grantInfo", "Đang gửi giao dịch cấp quyền — hãy ký trong ví của anh…");
+    const c = new ethers.Contract(contractAddress, GRANT_ABI, signer);
+    const tx = await c.grantRole(DEFAULT_ADMIN_ROLE, backup);
+    info("grantInfo", "Đã gửi. Tx hash: <span class='mono'>" + tx.hash + "</span><br>Đang chờ xác nhận…");
+    await tx.wait();
+    info("grantInfo", "<span class='ok'>Đã cấp quyền admin dự phòng cho " + short(backup) + ".</span><br>Tx hash: <span class='mono'>" + tx.hash + "</span>", "ok");
+  } catch (e) {
+    info("grantInfo", "Cấp quyền lỗi / đã hủy: " + (e && e.message ? e.message : e), "err");
+    $("grantBtn").disabled = false;
+  }
+};
+
+window.addEventListener("load", () => {
+  try {
+    if (typeof ethers !== "undefined") {
+      $("bytecodeHash").textContent = ethers.keccak256(BYTECODE);
+    } else {
+      $("bytecodeHash").textContent = "không tải được ethers — kiểm tra mạng rồi tải lại trang";
+    }
+  } catch (e) { $("bytecodeHash").textContent = "lỗi: " + e.message; }
+  if (!window.ethereum) {
+    info("walletInfo", "Chưa thấy ví trong trình duyệt này. Mở link này trong app ví của anh (OKX Wallet / MetaMask) hoặc trình duyệt máy tính có extension ví.", "warn");
+  }
+});
+</script>
+</body>
+</html>
