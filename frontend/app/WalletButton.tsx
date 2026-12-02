@@ -15,17 +15,34 @@ export default function WalletButton() {
   const { connect, connectors, isPending, error } = useConnect();
   const { disconnect } = useDisconnect();
 
-  // Hydration fix (30/11/2026): the wallet address is client-only state —
-  // the server cannot know it, so it renders the "Connect Wallet" branch
-  // while a reconnected client renders the address branch, and React throws
-  // a hydration mismatch (and re-renders the tree, which can drop in-flight
-  // mint state). Until mount, render exactly what the server renders.
+  // Hydration fix (30/11/2026, extended 2/12): the wallet address AND the
+  // connector list are client-only state — the server cannot know them.
+  // EIP-6963 discovery adds one button per installed wallet (MetaMask,
+  // OKX, SubWallet, …) only in the browser, so the server renders 1
+  // button while a reconnected client renders N, and React throws a
+  // hydration mismatch (and re-renders the tree, which can drop in-flight
+  // mint state). Until mount, render exactly what the server renders: a
+  // single disabled placeholder button.
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  if (mounted && isConnected && address) {
+  if (!mounted) {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <button
+          type="button"
+          disabled
+          className="h-10 rounded-full bg-black px-5 font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
+        >
+          Connect Wallet
+        </button>
+      </div>
+    );
+  }
+
+  if (isConnected && address) {
     return (
       <div className="flex items-center gap-2">
         <span className="flex h-10 items-center rounded-full bg-zinc-100 px-4 font-mono text-sm dark:bg-zinc-800">
